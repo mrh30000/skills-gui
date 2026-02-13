@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { registerIpcHandlers } from './ipcHandlers';
+import { getSkillsApiService } from './services/skillsApi';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -259,28 +260,32 @@ ipcMain.handle('shell:openPath', async (_event, filePath: string) => {
   await shell.openPath(filePath);
 });
 
-// Search skills from skills.sh API
+// Search skills from API (优先使用本地 API，失败后回退到公开 API)
 ipcMain.handle('skills:search', async (_event, query: string, page = 1, limit = 12) => {
+  const apiService = getSkillsApiService(true);
   try {
-    const response = await fetch('https://add-skill.vercel.sh/api/skills', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const result = await apiService.searchSkills({
+      search: query,
+      page,
+      limit,
+      sortBy: 'stars',
+    });
+    return result;
+  } catch (error) {
+    console.error('本地 API 失败，尝试公开 API:', error);
+    try {
+      const fallbackService = new (await import('./services/skillsApi')).SkillsApiService(false);
+      const result = await fallbackService.searchSkills({
         search: query,
         page,
         limit,
         sortBy: 'stars',
-      }),
-    });
-    
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      });
+      return result;
+    } catch (fallbackError) {
+      console.error('公开 API 也失败:', fallbackError);
+      const result = await runSkillsCommand(['find', query]);
+      return { skills: [], error: result.stderr || 'Search failed', rawOutput: result.stdout };
     }
-    
-    return await response.json();
-  } catch (error) {
-    // Fallback: try npx skills find
-    const result = await runSkillsCommand(['find', query]);
-    return { skills: [], error: result.stderr || 'Search failed', rawOutput: result.stdout };
   }
 });

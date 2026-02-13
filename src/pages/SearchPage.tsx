@@ -1,18 +1,15 @@
 import { useState, useEffect } from 'react'
-import { Search, Star, GitFork, Download, ExternalLink, Loader2 } from 'lucide-react'
+import { Search, Star, GitFork, Download, ExternalLink, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Page } from '../App'
-import { getSkillsApiService } from '../services/skillsApi'
+import type { Skill } from '../shared/types'
+import '../shared/electron-api'
 
-interface Skill {
-  id: string
-  name: string
-  description: string
-  author: string
-  authorAvatar: string
-  stars: number
-  forks: number
-  githubUrl: string
-  updatedAt: number
+interface Pagination {
+  hasNext: boolean
+  hasPrev: boolean
+  page: number
+  totalPages: number
+  total: number
 }
 
 interface SearchPageProps {
@@ -29,47 +26,75 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
   const [searched, setSearched] = useState(false)
   const [installing, setInstalling] = useState<string | null>(null)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [pagination, setPagination] = useState<Pagination | null>(null)
+  const [currentPage, setCurrentPage] = useState(1)
+
+  const LIMIT = 12
 
   // Popular skills for initial display
   const popularQueries = ['react', 'typescript', 'testing', 'design', 'git', 'documentation']
 
-  const handleSearch = async (searchQuery?: string) => {
-    const q = searchQuery || query
-    if (!q.trim()) return
+  // 页面加载时自动获取默认列表（空关键词）
+  useEffect(() => {
+    handleSearch('', 1)
+  }, [])
+
+  const handleSearch = async (searchQuery?: string, page: number = 1) => {
+    const q = searchQuery ?? query
 
     setLoading(true)
     setSearched(true)
     setMessage(null)
 
     try {
-      let result: { skills: Skill[] } | null = null
+      let result: { skills: Skill[]; pagination?: Pagination } | null = null
 
       if (isElectron) {
         // Electron 环境：使用 IPC 调用
-        result = await window.electronAPI?.skills.search(q)
+        const apiResult = await window.electronAPI?.skills.search(q, page, LIMIT)
+        if (apiResult) {
+          result = { skills: apiResult.skills, pagination: apiResult.pagination }
+        }
       } else {
-        // 浏览器环境：直接使用 API 服务
-        const apiService = getSkillsApiService()
-        const response = await apiService.searchSkills({
-          page: 1,
-          limit: 12,
-          sortBy: 'stars',
-          search: q,
+        // 浏览器环境：直接调用 API
+        const response = await fetch('https://add-skill.vercel.sh/api/skills', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            search: q,
+            page,
+            limit: LIMIT,
+            sortBy: 'stars',
+          }),
         })
-        result = { skills: response.skills }
+
+        if (response.ok) {
+          const data = await response.json()
+          result = { skills: data.skills || [], pagination: data.pagination }
+        } else {
+          throw new Error(`HTTP ${response.status}`)
+        }
       }
 
       if (result?.skills) {
         setSkills(result.skills)
+        setPagination(result.pagination ?? null)
+        setCurrentPage(page)
       } else {
         setSkills([])
+        setPagination(null)
       }
     } catch (error) {
       console.error('Search failed:', error)
       setSkills([])
+      setPagination(null)
     } finally {
       setLoading(false)
     }
+  }
+
+  const handlePageChange = (page: number) => {
+    handleSearch(undefined, page)
   }
 
   const handleInstall = async (skill: Skill) => {
@@ -157,7 +182,7 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
           />
           <button
             onClick={() => handleSearch()}
-            disabled={loading || !query.trim()}
+            disabled={loading}
             className="absolute right-2 top-1/2 -translate-y-1/2 btn-primary py-1.5 px-4 disabled:opacity-50"
           >
             {loading ? <Loader2 className="spinner" size={18} /> : '搜索'}
@@ -200,63 +225,118 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
             <Loader2 className="spinner text-primary" size={32} />
           </div>
         ) : skills.length > 0 ? (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {skills.map((skill) => (
-              <div
-                key={skill.id}
-                className="skill-card bg-card border border-border rounded-xl p-5"
-              >
-                <div className="flex items-start gap-4">
-                  <img
-                    src={skill.authorAvatar}
-                    alt={skill.author}
-                    className="w-10 h-10 rounded-full"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-semibold text-lg truncate">{skill.name}</h3>
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {skills.map((skill) => (
+                <div
+                  key={skill.id}
+                  className="skill-card bg-card border border-border rounded-xl p-5"
+                >
+                  <div className="flex items-start gap-4">
+                    <img
+                      src={skill.authorAvatar}
+                      alt={skill.author}
+                      className="w-10 h-10 rounded-full"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-semibold text-lg truncate">{skill.name}</h3>
+                      </div>
+                      <p className="text-muted text-sm">by {skill.author}</p>
                     </div>
-                    <p className="text-muted text-sm">by {skill.author}</p>
+                  </div>
+
+                  <p className="text-muted mt-3 text-sm line-clamp-2">{skill.description}</p>
+
+                  <div className="flex items-center gap-4 mt-4 text-sm text-muted">
+                    <span className="flex items-center gap-1">
+                      <Star size={14} />
+                      {formatNumber(skill.stars)}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <GitFork size={14} />
+                      {formatNumber(skill.forks)}
+                    </span>
+                    <span className="text-xs">更新于 {formatDate(skill.updatedAt)}</span>
+                  </div>
+
+                  <div className="flex gap-2 mt-4">
+                    <button
+                      onClick={() => handleInstall(skill)}
+                      disabled={installing === skill.id}
+                      className="flex-1 btn-primary flex items-center justify-center gap-2"
+                    >
+                      {installing === skill.id ? (
+                        <Loader2 className="spinner" size={16} />
+                      ) : (
+                        <Download size={16} />
+                      )}
+                      安装
+                    </button>
+                    <button
+                      onClick={() => openGitHub(skill.githubUrl)}
+                      className="btn-secondary flex items-center gap-2"
+                    >
+                      <ExternalLink size={16} />
+                    </button>
                   </div>
                 </div>
+              ))}
+            </div>
 
-                <p className="text-muted mt-3 text-sm line-clamp-2">{skill.description}</p>
+            {/* Pagination */}
+            {pagination && pagination.totalPages > 1 && (
+              <div className="flex items-center justify-center gap-2 mt-6 pb-4">
+                <button
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={!pagination.hasPrev || loading}
+                  className="btn-secondary p-2 disabled:opacity-30"
+                >
+                  <ChevronLeft size={18} />
+                </button>
 
-                <div className="flex items-center gap-4 mt-4 text-sm text-muted">
-                  <span className="flex items-center gap-1">
-                    <Star size={14} />
-                    {formatNumber(skill.stars)}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <GitFork size={14} />
-                    {formatNumber(skill.forks)}
-                  </span>
-                  <span className="text-xs">更新于 {formatDate(skill.updatedAt)}</span>
-                </div>
+                {Array.from({ length: Math.min(pagination.totalPages, 7) }, (_, i) => {
+                  let page: number
+                  const total = pagination.totalPages
+                  if (total <= 7) {
+                    page = i + 1
+                  } else if (currentPage <= 4) {
+                    page = i + 1
+                  } else if (currentPage >= total - 3) {
+                    page = total - 6 + i
+                  } else {
+                    page = currentPage - 3 + i
+                  }
+                  return (
+                    <button
+                      key={page}
+                      onClick={() => handlePageChange(page)}
+                      disabled={loading}
+                      className={`w-9 h-9 rounded-lg text-sm font-medium transition-colors ${
+                        page === currentPage
+                          ? 'bg-primary text-white'
+                          : 'bg-card hover:bg-card-hover border border-border'
+                      }`}
+                    >
+                      {page}
+                    </button>
+                  )
+                })}
 
-                <div className="flex gap-2 mt-4">
-                  <button
-                    onClick={() => handleInstall(skill)}
-                    disabled={installing === skill.id}
-                    className="flex-1 btn-primary flex items-center justify-center gap-2"
-                  >
-                    {installing === skill.id ? (
-                      <Loader2 className="spinner" size={16} />
-                    ) : (
-                      <Download size={16} />
-                    )}
-                    安装
-                  </button>
-                  <button
-                    onClick={() => openGitHub(skill.githubUrl)}
-                    className="btn-secondary flex items-center gap-2"
-                  >
-                    <ExternalLink size={16} />
-                  </button>
-                </div>
+                <button
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={!pagination.hasNext || loading}
+                  className="btn-secondary p-2 disabled:opacity-30"
+                >
+                  <ChevronRight size={18} />
+                </button>
+
+                <span className="text-muted text-sm ml-3">
+                  {pagination.total} 条结果
+                </span>
               </div>
-            ))}
-          </div>
+            )}
+          </>
         ) : searched ? (
           <div className="text-center py-16">
             <p className="text-muted text-lg">未找到匹配的技能</p>

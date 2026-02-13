@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { Skill } from './shared/types';
 
 export interface SkillInfo {
   name: string;
@@ -7,17 +8,7 @@ export interface SkillInfo {
   scope: 'global' | 'local';
 }
 
-export interface SkillSearchResult {
-  id: string;
-  name: string;
-  description: string;
-  author: string;
-  authorAvatar: string;
-  stars: number;
-  forks: number;
-  githubUrl: string;
-  updatedAt: number;
-}
+export interface SkillSearchResult extends Skill {}
 
 export interface CommandResult {
   stdout: string;

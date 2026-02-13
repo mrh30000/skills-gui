@@ -1,30 +1,26 @@
-import { Pool, PoolClient } from 'pg'
+import { Pool } from 'pg'
+import type { Skill } from '../../shared/types'
+import type { IDatabase } from './types'
 
-export interface Skill {
-  id: string
-  name: string
-  description: string
-  author: string
-  authorAvatar: string
-  branch?: string
-  forks: number
-  githubUrl: string
-  path?: string
-  stars: number
-  updatedAt: number
-}
-
-export class DatabaseService {
+export class PostgreSQLDatabase implements IDatabase {
   private pool: Pool
 
-  constructor() {
+  constructor(config?: {
+    host?: string
+    port?: number
+    database?: string
+    user?: string
+    password?: string
+  }) {
     this.pool = new Pool({
-      host: process.env.DB_HOST || 'localhost',
-      port: parseInt(process.env.DB_PORT || '5432'),
-      database: process.env.DB_NAME || 'skills_db',
-      user: process.env.DB_USER || 'postgres',
-      password: process.env.DB_PASSWORD || 'postgres',
+      host: config?.host || process.env.DB_HOST || 'localhost',
+      port: config?.port || parseInt(process.env.DB_PORT || '5432'),
+      database: config?.database || process.env.DB_NAME || 'skills_db',
+      user: config?.user || process.env.DB_USER || 'postgres',
+      password: config?.password || process.env.DB_PASSWORD || 'postgres',
     })
+
+    console.log(`PostgreSQL 连接配置: ${config?.host || 'localhost'}:${config?.port || 5432}/${config?.database || 'skills_db'}`)
   }
 
   /**
@@ -59,9 +55,9 @@ export class DatabaseService {
         CREATE INDEX IF NOT EXISTS idx_skills_updated_at ON skills(updated_at DESC);
       `)
 
-      console.log('数据库表初始化成功')
+      console.log('PostgreSQL 数据库表初始化成功')
     } catch (error) {
-      console.error('数据库初始化失败:', error)
+      console.error('PostgreSQL 数据库初始化失败:', error)
       throw error
     } finally {
       client.release()
@@ -70,7 +66,6 @@ export class DatabaseService {
 
   /**
    * 批量插入或更新技能（去重）
-   * 使用 ON CONFLICT 实现 upsert 操作
    */
   async upsertSkills(skills: Skill[]): Promise<{ inserted: number; updated: number }> {
     if (skills.length === 0) {
@@ -111,10 +106,10 @@ export class DatabaseService {
             skill.description,
             skill.author,
             skill.authorAvatar,
-            skill.branch,
+            skill.branch || null,
             skill.forks,
             skill.githubUrl,
-            skill.path,
+            skill.path || null,
             skill.stars,
             skill.updatedAt,
           ]
@@ -128,11 +123,11 @@ export class DatabaseService {
       }
 
       await client.query('COMMIT')
-      console.log(`数据库同步完成: ${inserted} 条新增, ${updated} 条更新`)
+      console.log(`PostgreSQL 同步完成: ${inserted} 条新增, ${updated} 条更新`)
       return { inserted, updated }
     } catch (error) {
       await client.query('ROLLBACK')
-      console.error('批量插入技能失败:', error)
+      console.error('PostgreSQL 批量插入技能失败:', error)
       throw error
     } finally {
       client.release()
@@ -196,7 +191,7 @@ export class DatabaseService {
         total,
       }
     } catch (error) {
-      console.error('搜索技能失败:', error)
+      console.error('PostgreSQL 搜索技能失败:', error)
       throw error
     } finally {
       client.release()
@@ -237,14 +232,4 @@ export class DatabaseService {
   async close(): Promise<void> {
     await this.pool.end()
   }
-}
-
-// 单例模式
-let dbInstance: DatabaseService | null = null
-
-export function getDatabaseService(): DatabaseService {
-  if (!dbInstance) {
-    dbInstance = new DatabaseService()
-  }
-  return dbInstance
 }
