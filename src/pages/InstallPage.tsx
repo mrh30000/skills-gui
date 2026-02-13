@@ -1,10 +1,7 @@
 import { useState } from 'react'
 import { Download, Loader2, Check, AlertCircle } from 'lucide-react'
-import type { Page } from '../App'
-
-interface InstallPageProps {
-  onNavigate: (page: Page) => void
-}
+import { isElectron } from '../lib/utils'
+import { useToast } from '../components/Toast'
 
 const AGENTS = [
   { id: 'claude-code', name: 'Claude Code', icon: '🤖' },
@@ -17,13 +14,14 @@ const AGENTS = [
   { id: 'windsurf', name: 'Windsurf', icon: '🏄' },
 ]
 
-export default function InstallPage({ onNavigate }: InstallPageProps) {
+export default function InstallPage() {
   const [source, setSource] = useState('')
   const [selectedAgents, setSelectedAgents] = useState<string[]>([])
   const [isGlobal, setIsGlobal] = useState(true)
   const [loading, setLoading] = useState(false)
   const [output, setOutput] = useState('')
   const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle')
+  const { showToast } = useToast()
 
   const toggleAgent = (agentId: string) => {
     setSelectedAgents((prev) =>
@@ -44,6 +42,11 @@ export default function InstallPage({ onNavigate }: InstallPageProps) {
   const handleInstall = async () => {
     if (!source.trim()) return
 
+    if (!isElectron) {
+      showToast(`请使用命令安装: npx skills add ${source.trim()}`, 'info')
+      return
+    }
+
     setLoading(true)
     setOutput('')
     setStatus('idle')
@@ -56,9 +59,14 @@ export default function InstallPage({ onNavigate }: InstallPageProps) {
 
       setOutput(result?.stdout || result?.stderr || '安装完成')
       setStatus(result?.code === 0 ? 'success' : 'error')
+
+      if (result?.code === 0) {
+        showToast('安装成功', 'success')
+      }
     } catch (error) {
       setOutput(`错误: ${error}`)
       setStatus('error')
+      showToast('安装失败', 'error')
     } finally {
       setLoading(false)
     }

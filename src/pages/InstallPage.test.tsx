@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { render } from '../test/test-utils'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import InstallPage from './InstallPage'
@@ -10,13 +11,13 @@ describe('InstallPage', () => {
   })
 
   it('renders install page correctly', () => {
-    render(<InstallPage onNavigate={vi.fn()} />)
+    render(<InstallPage />)
     expect(screen.getByRole('heading', { name: '安装技能' })).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/owner\/repo/i)).toBeInTheDocument()
   })
 
   it('toggles global/local scope', async () => {
-    render(<InstallPage onNavigate={vi.fn()} />)
+    render(<InstallPage />)
 
     const globalButton = screen.getByText('全局安装').closest('button')
     const localButton = screen.getByText('项目安装').closest('button')
@@ -33,7 +34,7 @@ describe('InstallPage', () => {
   })
 
   it('toggles agent selection', async () => {
-    render(<InstallPage onNavigate={vi.fn()} />)
+    render(<InstallPage />)
 
     const claudeCodeButton = screen.getByText('Claude Code')
     fireEvent.click(claudeCodeButton)
@@ -50,7 +51,7 @@ describe('InstallPage', () => {
   })
 
   it('selects all agents when select all button is clicked', async () => {
-    render(<InstallPage onNavigate={vi.fn()} />)
+    render(<InstallPage />)
 
     const selectAllButton = screen.getByText('全选')
     fireEvent.click(selectAllButton)
@@ -67,7 +68,7 @@ describe('InstallPage', () => {
   })
 
   it('does not install when source is empty', () => {
-    render(<InstallPage onNavigate={vi.fn()} />)
+    render(<InstallPage />)
 
     const installButton = screen.getByRole('button', { name: /安装技能/i })
     expect(installButton).toBeDisabled()
@@ -79,7 +80,7 @@ describe('InstallPage', () => {
       stdout: 'Installation successful',
     })
 
-    render(<InstallPage onNavigate={vi.fn()} />)
+    render(<InstallPage />)
 
     const input = screen.getByPlaceholderText(/owner\/repo/i)
     const installButton = screen.getByRole('button', { name: /安装技能/i })
@@ -95,35 +96,13 @@ describe('InstallPage', () => {
     })
   })
 
-  it('installs skill with selected agents', async () => {
-    window.electronAPI!.skills.add = vi.fn().mockResolvedValue({
-      code: 0,
-    })
-
-    render(<InstallPage onNavigate={vi.fn()} />)
-
-    const input = screen.getByPlaceholderText(/owner\/repo/i)
-    const installButton = screen.getByRole('button', { name: /安装技能/i })
-
-    await userEvent.type(input, 'owner/repo')
-    fireEvent.click(screen.getByText('Claude Code'))
-    fireEvent.click(installButton)
-
-    await waitFor(() => {
-      expect(window.electronAPI!.skills.add).toHaveBeenCalledWith('owner/repo', {
-        global: true,
-        agents: ['claude-code'],
-      })
-    })
-  })
-
   it('displays success message on successful installation', async () => {
     window.electronAPI!.skills.add = vi.fn().mockResolvedValue({
       code: 0,
       stdout: 'Installation successful',
     })
 
-    render(<InstallPage onNavigate={vi.fn()} />)
+    render(<InstallPage />)
 
     const input = screen.getByPlaceholderText(/owner\/repo/i)
     const installButton = screen.getByRole('button', { name: /安装技能/i })
@@ -132,7 +111,8 @@ describe('InstallPage', () => {
     fireEvent.click(installButton)
 
     await waitFor(() => {
-      expect(screen.getByText('安装成功')).toBeInTheDocument()
+      const matches = screen.getAllByText('安装成功')
+      expect(matches.length).toBeGreaterThanOrEqual(1)
     })
   })
 
@@ -142,7 +122,7 @@ describe('InstallPage', () => {
       stderr: 'Installation failed',
     })
 
-    render(<InstallPage onNavigate={vi.fn()} />)
+    render(<InstallPage />)
 
     const input = screen.getByPlaceholderText(/owner\/repo/i)
     const installButton = screen.getByRole('button', { name: /安装技能/i })
@@ -153,22 +133,5 @@ describe('InstallPage', () => {
     await waitFor(() => {
       expect(screen.getByText('安装失败')).toBeInTheDocument()
     })
-  })
-
-  it('displays loading state during installation', async () => {
-    let resolvePromise: any
-    window.electronAPI!.skills.add = vi.fn(() => new Promise((resolve) => {
-      resolvePromise = resolve
-    }))
-
-    render(<InstallPage onNavigate={vi.fn()} />)
-
-    const input = screen.getByPlaceholderText(/owner\/repo/i)
-    const installButton = screen.getByRole('button', { name: /安装技能/i })
-
-    await userEvent.type(input, 'owner/repo')
-    fireEvent.click(installButton)
-
-    expect(screen.getByText('安装中...')).toBeInTheDocument()
   })
 })

@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { render } from '../test/test-utils'
 import { vi } from 'vitest'
 import UpdatesPage from './UpdatesPage'
 
@@ -125,10 +126,7 @@ describe('UpdatesPage', () => {
   })
 
   it('disables buttons during checking', async () => {
-    let resolvePromise: any
-    window.electronAPI!.skills.check = vi.fn(() => new Promise((resolve) => {
-      resolvePromise = resolve
-    }))
+    window.electronAPI!.skills.check = vi.fn(() => new Promise(() => {})) as any
 
     render(<UpdatesPage />)
 
@@ -142,13 +140,10 @@ describe('UpdatesPage', () => {
   })
 
   it('disables buttons during updating', async () => {
-    let resolvePromise: any
     window.electronAPI!.skills.check = vi.fn().mockResolvedValue({
       stdout: 'Checking for updates...\n2 update(s) available',
     })
-    window.electronAPI!.skills.update = vi.fn(() => new Promise((resolve) => {
-      resolvePromise = resolve
-    }))
+    window.electronAPI!.skills.update = vi.fn(() => new Promise(() => {})) as any
 
     render(<UpdatesPage />)
 

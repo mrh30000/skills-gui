@@ -1,5 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { render } from '../test/test-utils'
 import { vi } from 'vitest'
 import InstalledPage from './InstalledPage'
 
@@ -23,7 +23,6 @@ describe('InstalledPage', () => {
     vi.clearAllMocks()
     window.electronAPI!.skills.list = vi.fn()
     window.electronAPI!.skills.remove = vi.fn()
-    window.confirm = vi.fn(() => true)
   })
 
   it('renders installed page correctly', async () => {
@@ -39,7 +38,7 @@ describe('InstalledPage', () => {
   })
 
   it('displays loading state', () => {
-    window.electronAPI!.skills.list = vi.fn(() => new Promise(() => {}))
+    window.electronAPI!.skills.list = vi.fn(() => new Promise(() => {})) as any
     render(<InstalledPage />)
     expect(screen.getByRole('button', { name: /刷新/i })).toBeInTheDocument()
   })
@@ -95,8 +94,19 @@ describe('InstalledPage', () => {
       expect(screen.getByText('skill-1')).toBeInTheDocument()
     })
 
+    // Click trash button → opens ConfirmDialog
     const removeButton = screen.getByRole('button', { name: /删除/i })
     fireEvent.click(removeButton)
+
+    // Wait for dialog to appear, then click confirm button (the one with bg-error class)
+    await waitFor(() => {
+      expect(screen.getByText('删除技能')).toBeInTheDocument()
+    })
+
+    const allDeleteButtons = screen.getAllByRole('button', { name: /删除/i })
+    // The last "删除" button is the confirm button in the dialog
+    const confirmBtn = allDeleteButtons[allDeleteButtons.length - 1]
+    fireEvent.click(confirmBtn)
 
     await waitFor(() => {
       expect(window.electronAPI!.skills.remove).toHaveBeenCalledWith('skill-1', {
@@ -109,7 +119,6 @@ describe('InstalledPage', () => {
     window.electronAPI!.skills.list = vi.fn().mockResolvedValue({
       skills: [mockSkills[0]],
     })
-    window.confirm = vi.fn(() => false)
 
     render(<InstalledPage />)
 
@@ -117,8 +126,15 @@ describe('InstalledPage', () => {
       expect(screen.getByText('skill-1')).toBeInTheDocument()
     })
 
+    // Click trash button → opens ConfirmDialog
     const removeButton = screen.getByRole('button', { name: /删除/i })
     fireEvent.click(removeButton)
+
+    // Click cancel button in the dialog
+    await waitFor(() => {
+      const cancelButton = screen.getByRole('button', { name: /取消/i })
+      fireEvent.click(cancelButton)
+    })
 
     expect(window.electronAPI!.skills.remove).not.toHaveBeenCalled()
   })

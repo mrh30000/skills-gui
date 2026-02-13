@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { render } from '../test/test-utils'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import CreatePage from './CreatePage'

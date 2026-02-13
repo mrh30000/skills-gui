@@ -1,5 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Package, Trash2, FolderOpen, Loader2, RefreshCw } from 'lucide-react'
+import { isElectron, openPath } from '../lib/utils'
+import { useToast } from '../components/Toast'
+import ConfirmDialog from '../components/ConfirmDialog'
+import { SkillListSkeleton } from '../components/SkeletonLoader'
 
 interface InstalledSkill {
   name: string
@@ -12,10 +16,16 @@ export default function InstalledPage() {
   const [skills, setSkills] = useState<InstalledSkill[]>([])
   const [loading, setLoading] = useState(true)
   const [removing, setRemoving] = useState<string | null>(null)
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [filter, setFilter] = useState<'all' | 'global' | 'local'>('all')
+  const [confirmTarget, setConfirmTarget] = useState<InstalledSkill | null>(null)
+  const { showToast } = useToast()
 
-  const loadSkills = async () => {
+  const loadSkills = useCallback(async () => {
+    if (!isElectron) {
+      setLoading(false)
+      return
+    }
+
     setLoading(true)
     try {
       const result = await window.electronAPI?.skills.list()
@@ -24,20 +34,19 @@ export default function InstalledPage() {
       }
     } catch (error) {
       console.error('Failed to load skills:', error)
+      showToast('加载已安装技能失败', 'error')
     } finally {
       setLoading(false)
     }
-  }
+  }, [showToast])
 
   useEffect(() => {
     loadSkills()
-  }, [])
+  }, [loadSkills])
 
   const handleRemove = async (skill: InstalledSkill) => {
-    if (!confirm(`确定要删除技能 "${skill.name}" 吗？`)) return
-
+    setConfirmTarget(null)
     setRemoving(skill.name)
-    setMessage(null)
 
     try {
       const result = await window.electronAPI?.skills.remove(skill.name, {
@@ -45,20 +54,16 @@ export default function InstalledPage() {
       })
 
       if (result?.code === 0) {
-        setMessage({ type: 'success', text: `✓ 已删除 ${skill.name}` })
+        showToast(`已删除 ${skill.name}`, 'success')
         loadSkills()
       } else {
-        setMessage({ type: 'error', text: `删除失败: ${result?.stderr || '未知错误'}` })
+        showToast(`删除失败: ${result?.stderr || '未知错误'}`, 'error')
       }
     } catch (error) {
-      setMessage({ type: 'error', text: `删除失败: ${error}` })
+      showToast(`删除失败: ${error}`, 'error')
     } finally {
       setRemoving(null)
     }
-  }
-
-  const openFolder = (path: string) => {
-    window.electronAPI?.shell.openPath(path)
   }
 
   const filteredSkills = skills.filter((skill) => {
@@ -114,22 +119,17 @@ export default function InstalledPage() {
             </button>
           ))}
         </div>
-
-        {/* Message */}
-        {message && (
-          <div className={`mt-4 p-3 rounded-lg ${
-            message.type === 'success' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'
-          }`}>
-            {message.text}
-          </div>
-        )}
       </header>
 
       {/* Content */}
       <div className="flex-1 overflow-auto p-6">
         {loading ? (
-          <div className="flex items-center justify-center h-64">
-            <Loader2 className="spinner text-primary" size={32} />
+          <SkillListSkeleton count={5} />
+        ) : !isElectron ? (
+          <div className="text-center py-16">
+            <Package className="mx-auto text-muted mb-4" size={48} />
+            <p className="text-muted text-lg">浏览器模式不支持查看已安装技能</p>
+            <p className="text-muted/50 text-sm mt-2">请在 Electron 桌面端使用此功能</p>
           </div>
         ) : filteredSkills.length === 0 ? (
           <div className="text-center py-16">
@@ -170,7 +170,7 @@ export default function InstalledPage() {
                         </span>
 
                         <button
-                          onClick={() => openFolder(skill.path)}
+                          onClick={() => openPath(skill.path)}
                           className="p-2 hover:bg-background rounded-lg transition-colors"
                           title="打开文件夹"
                         >
@@ -178,7 +178,7 @@ export default function InstalledPage() {
                         </button>
 
                         <button
-                          onClick={() => handleRemove(skill)}
+                          onClick={() => setConfirmTarget(skill)}
                           disabled={removing === skill.name}
                           className="p-2 hover:bg-error/10 rounded-lg transition-colors text-muted hover:text-error"
                           title="删除"
@@ -198,6 +198,18 @@ export default function InstalledPage() {
           </div>
         )}
       </div>
+
+      {/* 删除确认对话框 */}
+      <ConfirmDialog
+        open={confirmTarget !== null}
+        title="删除技能"
+        message={`确定要删除技能 "${confirmTarget?.name}" 吗？此操作不可撤销。`}
+        confirmText="删除"
+        cancelText="取消"
+        variant="danger"
+        onConfirm={() => confirmTarget && handleRemove(confirmTarget)}
+        onCancel={() => setConfirmTarget(null)}
+      />
     </div>
   )
 }

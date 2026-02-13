@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Search, Star, GitFork, Download, ExternalLink, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
-import type { Page } from '../App'
 import type { Skill } from '../shared/types'
+import { isElectron, formatNumber, formatDate, openExternal, API_BASE_URL } from '../lib/utils'
+import { useToast } from '../components/Toast'
+import Avatar from '../components/Avatar'
 import '../shared/electron-api'
 
 interface Pagination {
@@ -12,52 +14,36 @@ interface Pagination {
   total: number
 }
 
-interface SearchPageProps {
-  onNavigate: (page: Page) => void
-}
-
-// 检查是否在 Electron 环境中
-const isElectron = typeof window !== 'undefined' && typeof window.electronAPI !== 'undefined'
-
-export default function SearchPage({ onNavigate }: SearchPageProps) {
+export default function SearchPage() {
   const [query, setQuery] = useState('')
   const [skills, setSkills] = useState<Skill[]>([])
   const [loading, setLoading] = useState(false)
   const [searched, setSearched] = useState(false)
   const [installing, setInstalling] = useState<string | null>(null)
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [pagination, setPagination] = useState<Pagination | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
+  const { showToast } = useToast()
 
   const LIMIT = 12
 
-  // Popular skills for initial display
   const popularQueries = ['react', 'typescript', 'testing', 'design', 'git', 'documentation']
 
-  // 页面加载时自动获取默认列表（空关键词）
-  useEffect(() => {
-    handleSearch('', 1)
-  }, [])
-
-  const handleSearch = async (searchQuery?: string, page: number = 1) => {
+  const handleSearch = useCallback(async (searchQuery?: string, page: number = 1) => {
     const q = searchQuery ?? query
 
     setLoading(true)
     setSearched(true)
-    setMessage(null)
 
     try {
       let result: { skills: Skill[]; pagination?: Pagination } | null = null
 
       if (isElectron) {
-        // Electron 环境：使用 IPC 调用
         const apiResult = await window.electronAPI?.skills.search(q, page, LIMIT)
         if (apiResult) {
-          result = { skills: apiResult.skills, pagination: apiResult.pagination }
+          result = { skills: apiResult.skills, pagination: (apiResult as unknown as { pagination?: Pagination }).pagination }
         }
       } else {
-        // 浏览器环境：直接调用 API
-        const response = await fetch('https://add-skill.vercel.sh/api/skills', {
+        const response = await fetch(`${API_BASE_URL}/skills`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -88,10 +74,17 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
       console.error('Search failed:', error)
       setSkills([])
       setPagination(null)
+      showToast('搜索失败，请稍后重试', 'error')
     } finally {
       setLoading(false)
     }
-  }
+  }, [query, showToast])
+
+  // 页面加载时自动获取默认列表
+  useEffect(() => {
+    handleSearch('', 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const handlePageChange = (page: number) => {
     handleSearch(undefined, page)
@@ -99,10 +92,8 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
 
   const handleInstall = async (skill: Skill) => {
     setInstalling(skill.id)
-    setMessage(null)
 
     try {
-      // Extract owner/repo from githubUrl
       const match = skill.githubUrl.match(/github\.com\/([^/]+\/[^/]+)/)
       if (!match) {
         throw new Error('Invalid GitHub URL')
@@ -111,11 +102,7 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
       const source = `${match[1]}@${skill.name}`
 
       if (!isElectron) {
-        // 浏览器环境：提示用户使用命令行安装
-        setMessage({
-          type: 'success',
-          text: `请使用命令安装: npx skills add ${source}`,
-        })
+        showToast(`请使用命令安装: npx skills add ${source}`, 'info')
         setInstalling(null)
         return
       }
@@ -123,44 +110,15 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
       const result = await window.electronAPI?.skills.add(source, { global: true })
 
       if (result?.code === 0) {
-        setMessage({ type: 'success', text: `✓ 已安装 ${skill.name}` })
+        showToast(`已安装 ${skill.name}`, 'success')
       } else {
-        setMessage({ type: 'error', text: `安装失败: ${result?.stderr || '未知错误'}` })
+        showToast(`安装失败: ${result?.stderr || '未知错误'}`, 'error')
       }
     } catch (error) {
-      setMessage({ type: 'error', text: `安装失败: ${error}` })
+      showToast(`安装失败: ${error}`, 'error')
     } finally {
       setInstalling(null)
     }
-  }
-
-  const openGitHub = (url: string) => {
-    if (isElectron) {
-      window.electronAPI?.shell.openExternal(url)
-    } else {
-      window.open(url, '_blank')
-    }
-  }
-
-  const formatNumber = (num: number) => {
-    if (num >= 1000) {
-      return (num / 1000).toFixed(1) + 'K'
-    }
-    return num.toString()
-  }
-
-  const formatDate = (timestamp: number) => {
-    // 处理秒级和毫秒级时间戳：如果值小于 10^12，认为是秒级时间戳
-    const date = new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp)
-    const now = new Date()
-    const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24))
-    
-    if (diffDays === 0) return '今天'
-    if (diffDays === 1) return '昨天'
-    if (diffDays < 7) return `${diffDays} 天前`
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)} 周前`
-    if (diffDays < 365) return `${Math.floor(diffDays / 30)} 月前`
-    return `${Math.floor(diffDays / 365)} 年前`
   }
 
   return (
@@ -208,14 +166,6 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
           </div>
         )}
 
-        {/* Message */}
-        {message && (
-          <div className={`mt-4 p-3 rounded-lg ${
-            message.type === 'success' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'
-          }`}>
-            {message.text}
-          </div>
-        )}
       </header>
 
       {/* Results */}
@@ -233,10 +183,10 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
                   className="skill-card bg-card border border-border rounded-xl p-5"
                 >
                   <div className="flex items-start gap-4">
-                    <img
+                    <Avatar
                       src={skill.authorAvatar}
                       alt={skill.author}
-                      className="w-10 h-10 rounded-full"
+                      size={40}
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
@@ -274,7 +224,7 @@ export default function SearchPage({ onNavigate }: SearchPageProps) {
                       安装
                     </button>
                     <button
-                      onClick={() => openGitHub(skill.githubUrl)}
+                      onClick={() => openExternal(skill.githubUrl)}
                       className="btn-secondary flex items-center gap-2"
                     >
                       <ExternalLink size={16} />

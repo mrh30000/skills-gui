@@ -1,13 +1,21 @@
 import { useState } from 'react'
 import { Plus, FolderOpen, Check, Loader2, FileText } from 'lucide-react'
+import { isElectron, openPath } from '../lib/utils'
+import { useToast } from '../components/Toast'
 
 export default function CreatePage() {
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<{ success: boolean; message: string; path?: string } | null>(null)
+  const { showToast } = useToast()
 
   const handleCreate = async () => {
     if (!name.trim()) return
+
+    if (!isElectron) {
+      showToast(`请使用命令创建: npx skills init ${name.trim()}`, 'info')
+      return
+    }
 
     setLoading(true)
     setResult(null)
@@ -22,24 +30,23 @@ export default function CreatePage() {
           path: response.path,
         })
         setName('')
+        showToast(`技能 "${name}" 创建成功`, 'success')
       } else {
         setResult({
           success: false,
           message: response?.stderr || response?.stdout || '创建失败',
         })
+        showToast('技能创建失败', 'error')
       }
     } catch (error) {
       setResult({
         success: false,
         message: `错误: ${error}`,
       })
+      showToast('技能创建失败', 'error')
     } finally {
       setLoading(false)
     }
-  }
-
-  const openFolder = (path: string) => {
-    window.electronAPI?.shell.openPath(path)
   }
 
   return (
@@ -111,7 +118,7 @@ export default function CreatePage() {
                       
                       <div className="flex gap-2 mt-4">
                         <button
-                          onClick={() => openFolder(result.path!)}
+                          onClick={() => openPath(result.path!)}
                           className="btn-secondary flex items-center gap-2"
                         >
                           <FolderOpen size={16} />

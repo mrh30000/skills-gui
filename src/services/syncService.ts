@@ -23,8 +23,10 @@ export class SyncService {
     try {
       console.log('开始同步技能数据...')
 
-      // 通过 IPC 调用主进程的同步服务
-      // 主进程会从 API 获取数据并存入数据库
+      if (!window.electronAPI) {
+        throw new Error('仅在 Electron 环境中可用')
+      }
+
       const response = await window.electronAPI.skills.sync(options)
 
       if (response.success && response.data) {
@@ -59,6 +61,10 @@ export class SyncService {
     page?: number
     limit?: number
   }) {
+    if (!window.electronAPI) {
+      throw new Error('仅在 Electron 环境中可用')
+    }
+
     const response = await window.electronAPI.skills.searchDb(params)
 
     if (response.success && response.data) {
@@ -72,6 +78,10 @@ export class SyncService {
    * 获取统计信息（通过IPC）
    */
   async getStats() {
+    if (!window.electronAPI) {
+      throw new Error('仅在 Electron 环境中可用')
+    }
+
     const response = await window.electronAPI.skills.stats()
 
     if (response.success && response.data) {

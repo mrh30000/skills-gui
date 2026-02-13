@@ -1,11 +1,7 @@
 import { useState } from 'react'
 import { RefreshCw, Download, Check, AlertCircle, Loader2 } from 'lucide-react'
-
-interface UpdateInfo {
-  name: string
-  source: string
-  hasUpdate: boolean
-}
+import { isElectron } from '../lib/utils'
+import { useToast } from '../components/Toast'
 
 export default function UpdatesPage() {
   const [checking, setChecking] = useState(false)
@@ -14,8 +10,14 @@ export default function UpdatesPage() {
   const [updateOutput, setUpdateOutput] = useState('')
   const [hasChecked, setHasChecked] = useState(false)
   const [updatesAvailable, setUpdatesAvailable] = useState(0)
+  const { showToast } = useToast()
 
   const handleCheck = async () => {
+    if (!isElectron) {
+      showToast('浏览器模式不支持检查更新', 'info')
+      return
+    }
+
     setChecking(true)
     setCheckOutput('')
     setUpdateOutput('')
@@ -26,30 +28,33 @@ export default function UpdatesPage() {
       setCheckOutput(result?.stdout || result?.stderr || '检查完成')
       setHasChecked(true)
 
-      // Parse output to count updates
       const updateMatch = result?.stdout?.match(/(\d+) update\(s\) available/)
       setUpdatesAvailable(updateMatch ? parseInt(updateMatch[1]) : 0)
     } catch (error) {
       setCheckOutput(`错误: ${error}`)
+      showToast('检查更新失败', 'error')
     } finally {
       setChecking(false)
     }
   }
 
   const handleUpdate = async () => {
+    if (!isElectron) return
+
     setUpdating(true)
     setUpdateOutput('')
 
     try {
       const result = await window.electronAPI?.skills.update()
       setUpdateOutput(result?.stdout || result?.stderr || '更新完成')
-      
-      // Reset after update
+
       if (result?.code === 0) {
         setUpdatesAvailable(0)
+        showToast('所有技能已更新到最新版本', 'success')
       }
     } catch (error) {
       setUpdateOutput(`错误: ${error}`)
+      showToast('更新失败', 'error')
     } finally {
       setUpdating(false)
     }
