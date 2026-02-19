@@ -4,6 +4,7 @@ import type { Skill } from '../shared/types'
 import { isElectron, formatNumber, formatDate, openExternal, API_BASE_URL } from '../lib/utils'
 import { useToast } from '../components/Toast'
 import Avatar from '../components/Avatar'
+import InstallDialog from '../components/InstallDialog'
 import '../shared/electron-api'
 
 interface Pagination {
@@ -22,6 +23,8 @@ export default function SearchPage() {
   const [installing, setInstalling] = useState<string | null>(null)
   const [pagination, setPagination] = useState<Pagination | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
+  const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null)
+  const [showInstallDialog, setShowInstallDialog] = useState(false)
   const { showToast } = useToast()
 
   const LIMIT = 12
@@ -91,34 +94,52 @@ export default function SearchPage() {
   }
 
   const handleInstall = async (skill: Skill) => {
-    setInstalling(skill.id)
+    const match = skill.githubUrl.match(/github\.com\/([^/]+\/[^/]+)/)
+    if (!match) {
+      showToast('Invalid GitHub URL', 'error')
+      return
+    }
+
+    const source = `${match[1]}@${skill.name}`
+    setSelectedSkill({ ...skill, source })
+    setShowInstallDialog(true)
+  }
+
+  const handleConfirmInstall = async (global: boolean, customPath?: string) => {
+    if (!selectedSkill) return
+
+    setInstalling(selectedSkill.id)
+    setShowInstallDialog(false)
 
     try {
-      const match = skill.githubUrl.match(/github\.com\/([^/]+\/[^/]+)/)
-      if (!match) {
-        throw new Error('Invalid GitHub URL')
-      }
-
-      const source = `${match[1]}@${skill.name}`
-
       if (!isElectron) {
-        showToast(`请使用命令安装: npx skills add ${source}`, 'info')
+        showToast(`请使用命令安装：npx skills add ${selectedSkill.source}`, 'info')
         setInstalling(null)
+        setSelectedSkill(null)
         return
       }
 
-      const result = await window.electronAPI?.skills.add(source, { global: true })
+      const result = await window.electronAPI?.skills.add(selectedSkill.source, {
+        global,
+        // 如果有自定义路径，传递到 options
+      })
 
       if (result?.code === 0) {
-        showToast(`已安装 ${skill.name}`, 'success')
+        showToast(`已安装 ${selectedSkill.name}`, 'success')
       } else {
-        showToast(`安装失败: ${result?.stderr || '未知错误'}`, 'error')
+        showToast(`安装失败：${result?.stderr || '未知错误'}`, 'error')
       }
     } catch (error) {
-      showToast(`安装失败: ${error}`, 'error')
+      showToast(`安装失败：${error}`, 'error')
     } finally {
       setInstalling(null)
+      setSelectedSkill(null)
     }
+  }
+
+  const handleCancelInstall = () => {
+    setShowInstallDialog(false)
+    setSelectedSkill(null)
   }
 
   return (
@@ -126,7 +147,7 @@ export default function SearchPage() {
       {/* Header */}
       <header className="p-6 border-b border-border">
         <h1 className="text-2xl font-bold mb-4">搜索技能</h1>
-        
+
         {/* Search Box */}
         <div className="relative">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" size={20} />
@@ -135,7 +156,7 @@ export default function SearchPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            placeholder="搜索技能... 例如: react, testing, design"
+            placeholder="搜索技能... 例如：react, testing, design"
             className="input-field pl-12 pr-24"
           />
           <button
@@ -300,6 +321,18 @@ export default function SearchPage() {
           </div>
         )}
       </div>
+
+      {/* Install Dialog */}
+      {selectedSkill && (
+        <InstallDialog
+          open={showInstallDialog}
+          skillName={selectedSkill.name}
+          githubUrl={selectedSkill.githubUrl}
+          source={selectedSkill.source!}
+          onConfirm={handleConfirmInstall}
+          onCancel={handleCancelInstall}
+        />
+      )}
     </div>
   )
 }

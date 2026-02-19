@@ -260,6 +260,112 @@ ipcMain.handle('shell:openPath', async (_event, filePath: string) => {
   await shell.openPath(filePath);
 });
 
+// Open folder picker dialog
+ipcMain.handle('shell:selectFolder', async (_event) => {
+  // 使用 Electron 对话框选择文件夹
+  const { dialog } = await import('electron');
+  const result = await dialog.showOpenDialog({
+    properties: ['openDirectory', 'createDirectory'],
+    title: '选择项目文件夹',
+  });
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return { canceled: true };
+  }
+
+  return { canceled: false, path: result.filePaths[0] };
+});
+
+// Open terminal and run skills command
+ipcMain.handle('shell:openTerminal', async (_event, command: string, cwd?: string) => {
+  const platform = process.platform;
+
+  try {
+    if (platform === 'win32') {
+      // Windows: 使用 PowerShell 执行命令
+      const { spawn } = await import('child_process');
+      // -NoExit 保持窗口打开，-Command 执行命令
+      const powershell = spawn('powershell.exe', ['-NoExit', '-Command', `${command}; if ($LASTEXITCODE -ne 0) { Write-Host "命令执行完成，返回码：$LASTEXITCODE" }`], {
+        cwd: cwd || process.cwd(),
+        detached: true,
+        stdio: 'ignore',
+      });
+      powershell.unref();
+    } else if (platform === 'darwin') {
+      // macOS: 使用 zsh 执行命令
+      const { spawn } = await import('child_process');
+      // 使用 AppleScript 打开 Terminal 并执行 zsh 命令
+      const script = `tell app "Terminal" to do script "cd '${cwd || process.cwd()}' && zsh -c '${command}'"`;
+      const osascript = spawn('osascript', ['-e', script], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      osascript.unref();
+    } else {
+      // Linux: 使用 bash 执行命令
+      const { spawn } = await import('child_process');
+      // 尝试常见的终端模拟器
+      const terminals = ['gnome-terminal', 'konsole', 'xfce4-terminal', 'xterm'];
+      let launched = false;
+
+      for (const terminal of terminals) {
+        try {
+          const term = spawn(terminal, {
+            cwd: cwd || process.cwd(),
+            detached: true,
+            stdio: 'ignore',
+          });
+
+          // 不同终端的参数不同
+          if (terminal === 'gnome-terminal') {
+            spawn(terminal, ['--', 'bash', '-c', `cd '${cwd || process.cwd()}' && ${command}; exec bash`], {
+              cwd: cwd || process.cwd(),
+              detached: true,
+              stdio: 'ignore',
+            });
+          } else if (terminal === 'konsole') {
+            spawn(terminal, ['-e', 'bash', '-c', `cd '${cwd || process.cwd()}' && ${command}; exec bash`], {
+              cwd: cwd || process.cwd(),
+              detached: true,
+              stdio: 'ignore',
+            });
+          } else if (terminal === 'xfce4-terminal') {
+            spawn(terminal, ['-x', 'bash', '-c', `cd '${cwd || process.cwd()}' && ${command}; exec bash`], {
+              cwd: cwd || process.cwd(),
+              detached: true,
+              stdio: 'ignore',
+            });
+          } else {
+            spawn(terminal, ['-e', 'bash', '-c', `cd '${cwd || process.cwd()}' && ${command}; exec bash`], {
+              cwd: cwd || process.cwd(),
+              detached: true,
+              stdio: 'ignore',
+            });
+          }
+          launched = true;
+          break;
+        } catch (e) {
+          continue;
+        }
+      }
+
+      if (!launched) {
+        // 如果所有终端都失败，尝试直接执行
+        const xterm = spawn('xterm', ['-e', 'bash', '-c', `cd '${cwd || process.cwd()}' && ${command}; exec bash`], {
+          cwd: cwd || process.cwd(),
+          detached: true,
+          stdio: 'ignore',
+        });
+        xterm.unref();
+      }
+    }
+    return { success: true };
+  } catch (error) {
+    console.error('打开终端失败:', error);
+    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+  }
+});
+
 // Search skills from API (优先使用本地 API，失败后回退到公开 API)
 ipcMain.handle('skills:search', async (_event, query: string, page = 1, limit = 12) => {
   const apiService = getSkillsApiService(true);

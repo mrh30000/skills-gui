@@ -58,9 +58,15 @@ const electronAPI = {
   shell: {
     openExternal: (url: string): Promise<void> =>
       ipcRenderer.invoke('shell:openExternal', url),
-    
+
     openPath: (filePath: string): Promise<void> =>
       ipcRenderer.invoke('shell:openPath', filePath),
+
+    openTerminal: (command: string, cwd?: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('shell:openTerminal', command, cwd),
+
+    selectFolder: (): Promise<{ canceled: boolean; path?: string }> =>
+      ipcRenderer.invoke('shell:selectFolder'),
   },
 };
 
