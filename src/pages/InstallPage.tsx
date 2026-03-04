@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, Loader2, Check, AlertCircle } from 'lucide-react'
+import { Download, Loader2, Check, AlertCircle, Terminal } from 'lucide-react'
 import { isElectron } from '../lib/utils'
 import { useToast } from '../components/Toast'
 
@@ -39,11 +39,41 @@ export default function InstallPage() {
     }
   }
 
+  const handleInstallInTerminal = async () => {
+    if (!source.trim()) return
+
+    if (!isElectron) {
+      showToast(`请使用命令安装：npx skills add ${source.trim()}`, 'info')
+      return
+    }
+
+    // 构建命令
+    let command = `npx skills add ${source.trim()}`
+    if (isGlobal) {
+      command += ' -g'
+    }
+    if (selectedAgents.length > 0) {
+      command += ` -a ${selectedAgents.join(' ')}`
+    }
+
+    // 在终端中执行
+    const result = await window.electronAPI?.shell.openTerminal(command)
+
+    if (result?.success) {
+      showToast('已在终端中打开并执行安装命令', 'success')
+      setOutput(`命令已执行：${command}`)
+      setStatus('success')
+    } else {
+      showToast(`打开终端失败：${result?.error}`, 'error')
+      setStatus('error')
+    }
+  }
+
   const handleInstall = async () => {
     if (!source.trim()) return
 
     if (!isElectron) {
-      showToast(`请使用命令安装: npx skills add ${source.trim()}`, 'info')
+      showToast(`请使用命令安装：npx skills add ${source.trim()}`, 'info')
       return
     }
 
@@ -64,7 +94,7 @@ export default function InstallPage() {
         showToast('安装成功', 'success')
       }
     } catch (error) {
-      setOutput(`错误: ${error}`)
+      setOutput(`错误：${error}`)
       setStatus('error')
       showToast('安装失败', 'error')
     } finally {
@@ -94,7 +124,7 @@ export default function InstallPage() {
               className="input-field"
             />
             <p className="text-muted text-xs mt-2">
-              示例: vercel-labs/agent-skills, anthropics/skills, https://github.com/user/repo
+              示例：vercel-labs/agent-skills, anthropics/skills, https://github.com/user/repo
             </p>
           </div>
 
@@ -159,24 +189,29 @@ export default function InstallPage() {
             </p>
           </div>
 
-          {/* Install Button */}
-          <button
-            onClick={handleInstall}
-            disabled={loading || !source.trim()}
-            className="btn-primary w-full py-3 flex items-center justify-center gap-2 text-lg disabled:opacity-50"
-          >
-            {loading ? (
-              <>
+          {/* Install Buttons */}
+          <div className="flex gap-3 mb-6">
+            <button
+              onClick={handleInstallInTerminal}
+              disabled={!source.trim()}
+              className="flex-1 btn-primary py-3 flex items-center justify-center gap-2 text-lg disabled:opacity-50"
+            >
+              <Terminal size={20} />
+              在终端中执行
+            </button>
+            <button
+              onClick={handleInstall}
+              disabled={loading || !source.trim()}
+              className="flex-1 btn-secondary py-3 flex items-center justify-center gap-2 text-lg disabled:opacity-50"
+            >
+              {loading ? (
                 <Loader2 className="spinner" size={20} />
-                安装中...
-              </>
-            ) : (
-              <>
+              ) : (
                 <Download size={20} />
-                安装技能
-              </>
-            )}
-          </button>
+              )}
+              安装技能
+            </button>
+          </div>
 
           {/* Output */}
           {output && (

@@ -282,15 +282,25 @@ ipcMain.handle('shell:openTerminal', async (_event, command: string, cwd?: strin
 
   try {
     if (platform === 'win32') {
-      // Windows: 使用 PowerShell 执行命令
+      // Windows: 使用 cmd 的 start 命令启动新的 PowerShell 窗口
       const { spawn } = await import('child_process');
+      const workDir = cwd || process.cwd();
+      // 使用 start 命令启动新的 PowerShell 窗口，确保窗口可见
       // -NoExit 保持窗口打开，-Command 执行命令
-      const powershell = spawn('powershell.exe', ['-NoExit', '-Command', `${command}; if ($LASTEXITCODE -ne 0) { Write-Host "命令执行完成，返回码：$LASTEXITCODE" }`], {
-        cwd: cwd || process.cwd(),
+      const fullCommand = `cd '${workDir}'; ${command}; Write-Host '命令执行完成' -ForegroundColor Green`;
+      const cmd = spawn('cmd.exe', [
+        '/c',
+        'start',
+        'powershell.exe',
+        '-NoExit',
+        '-Command',
+        fullCommand
+      ], {
+        cwd: workDir,
         detached: true,
         stdio: 'ignore',
       });
-      powershell.unref();
+      cmd.unref();
     } else if (platform === 'darwin') {
       // macOS: 使用 zsh 执行命令
       const { spawn } = await import('child_process');
